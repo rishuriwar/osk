@@ -20,12 +20,14 @@ a compact control strip, a number row, and a separate symbols page.
 ## Requirements
 
 ```bash
-sudo pacman -S quickshell ydotool
+sudo pacman -S quickshell ydotool brightnessctl wireplumber
 ```
 
 - CachyOS + Hyprland (other Wayland compositors may work)
 - `ydotool` needs access to `/dev/uinput`. Configure the ydotool daemon/service and device
   permissions for your distribution before launching the shell.
+- `brightnessctl` needs permission to control a backlight device; `wpctl` (from WirePlumber)
+  controls the default PipeWire audio sink. The toolbar sliders probe the current system levels.
 - A US keyboard layout is recommended
 
 ## Install
@@ -68,14 +70,15 @@ bind = SUPER, K, exec, qs -p ~/.config/quickshell/quickshell-osk ipc call osk to
 | Show / hide | `qs -p … ipc call osk toggle` |
 | Move | drag an open area of the toolbar |
 | Resize | drag the bottom-right corner |
-| Uppercase | tap ⇧ to toggle direct uppercase letters; tap again to return to lowercase |
+| Uppercase | tap ⇧ to switch the key labels and typed letters to uppercase; tap again for lowercase |
 | Symbols page | tap `?!#` (tap `ABC` to return) |
 | Repeat | hold ⌫ or space |
 | Theme | tap the sun/moon icon to switch dark/light |
 | Media | previous, play/pause, and next buttons send media key events |
 
-The brightness and volume strips are visual toolbar controls; brightness changes the panel's
-translucency. They do not alter system display brightness or audio volume.
+The toolbar brightness and volume strips control system backlight brightness through
+`brightnessctl` and the default PipeWire sink through `wpctl`. The corner chevron collapses or
+restores the key rows while keeping the toolbar available.
 
 ## IPC reference
 
@@ -116,6 +119,8 @@ QuickShell hot-reloads on save.
 - **Nothing appears** — run `qs -p …` in a terminal and read the QML errors.
 - **Keys don't type** — check `command -v ydotool`, verify its daemon and `/dev/uinput`
   permissions, then test `ydotool type hello` in a terminal.
+- **Brightness or sound slider has no effect** — verify `brightnessctl` can control a backlight
+  and `wpctl` can reach the default PipeWire sink from your user session.
 - **Wrong characters come out** — `ydotool type` depends on your active keyboard layout; use
   the matching layout or adjust the literal character data in `Layouts.js`.
 - **Keyboard focus behaves oddly** — `focusable: false` keeps the keyboard from stealing

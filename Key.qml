@@ -27,6 +27,8 @@ Rectangle {
     function labelText() {
         if (def.action === "page") return page === "main" ? "?!#" : "ABC"
         if (def.action === "caps" && capsOn) return "⇧"
+        if (capsOn && def.text && def.text.length === 1 && def.text >= "a" && def.text <= "z")
+            return def.text.toUpperCase()
         return def.label
     }
 
