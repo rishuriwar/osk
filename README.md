@@ -1,30 +1,32 @@
 # quickshell-osk
 
-A minimal, small, floating on-screen keyboard for **Hyprland (Wayland)** built with
-[QuickShell](https://quickshell.org). Styled after the light QWERTY reference: number row,
-rounded white keys, `&123` symbols page, one-shot Shift.
+A floating, bottom-docked on-screen keyboard for **Hyprland (Wayland)** built with
+[QuickShell](https://quickshell.org). It has a dark, rounded keyboard with lavender accents,
+a compact control strip, a number row, and a separate symbols page.
 
-- **Always on top** — sits on the layer-shell `Overlay` layer, even over fullscreen windows
+- **Always on top** — sits on the layer-shell `Overlay` layer
 - **Never steals focus** — the app you're typing into keeps keyboard focus
-- **Types into any app** — key presses are injected with [`wtype`](https://github.com/rvan-wa/wtype)
-  (wlr virtual keyboard), so they go to whatever window is focused
-- **Resizable** — drag the bottom-right corner (0.5×–2.4×)
-- **Movable** — drag the header bar
-- **Toggleable** — one IPC command you can bind anywhere
-- **Theme-aware** — light/dark follows your system (GTK `color-scheme` / `GTK_THEME` /
-  `QT_QPA_COLOR_SCHEME` / gsettings), overridable, gear button cycles it
+- **Types into the focused app** — literal characters and special keys are injected with
+  [`ydotool`](https://github.com/ReimuNotMoe/ydotool)
+- **No Shift chords for text** — uppercase and punctuation are sent as literal characters;
+  the ⇧ key toggles direct uppercase output for letters
+- **Resizable** — drag the bottom-right corner (0.5×–1.5×)
+- **Movable** — drag the toolbar
+- **Toggleable** — one IPC command to show or hide
+- **Theme-aware** — dark by default; theme button cycles light/dark, IPC also supports auto
 - **Hold-repeat** — hold ⌫ or space to repeat
 - US layout
 
 ## Requirements
 
 ```bash
-sudo pacman -S quickshell wtype
+sudo pacman -S quickshell ydotool
 ```
 
-- CachyOS + Hyprland (any wlroots-based compositor works; **KDE/GNOME will not** — they lack
-  the wlr virtual-keyboard protocol that `wtype` needs)
-- A US keyboard layout (the chords and labels assume US)
+- CachyOS + Hyprland (other Wayland compositors may work)
+- `ydotool` needs access to `/dev/uinput`. Configure the ydotool daemon/service and device
+  permissions for your distribution before launching the shell.
+- A US keyboard layout is recommended
 
 ## Install
 
@@ -57,20 +59,23 @@ exec-once = qs -p ~/.config/quickshell/quickshell-osk
 bind = SUPER, K, exec, qs -p ~/.config/quickshell/quickshell-osk ipc call osk toggle
 ```
 
-> Always pass `-p` in the IPC call: it scopes the call to this shell instance, so it keeps
-> working even if you run other QuickShell shells.
+> Always pass `-p` in the IPC call: it scopes the call to this shell instance.
 
 ## Using it
 
 | Action | How |
 | --- | --- |
-| Show / hide | `qs -p … ipc call osk toggle`, or the ✕ in the header |
-| Move | drag the header bar (the pill handle) |
+| Show / hide | `qs -p … ipc call osk toggle` |
+| Move | drag an open area of the toolbar |
 | Resize | drag the bottom-right corner |
-| Shift (one-shot) | tap ⇧, then the key — it clears itself; tap ⇧ again to cancel |
-| Symbols page | tap `&123` (tap `ABC` to come back) |
+| Uppercase | tap ⇧ to toggle direct uppercase letters; tap again to return to lowercase |
+| Symbols page | tap `?!#` (tap `ABC` to return) |
 | Repeat | hold ⌫ or space |
-| Theme | tap ⚙: auto → forced light/dark → auto |
+| Theme | tap the sun/moon icon to switch dark/light |
+| Media | previous, play/pause, and next buttons send media key events |
+
+The brightness and volume strips are visual toolbar controls; brightness changes the panel's
+translucency. They do not alter system display brightness or audio volume.
 
 ## IPC reference
 
@@ -82,9 +87,9 @@ qs -p ~/.config/quickshell/quickshell-osk ipc call osk <function>
 | --- | --- |
 | `toggle` | show if hidden, hide if shown |
 | `show` / `hide` | explicit visibility |
-| `setTheme auto\|light\|dark` | force theme mode (`auto` re-probes your system) |
+| `setTheme auto\|light\|dark` | set theme mode (`auto` follows desktop preference) |
 | `getTheme` | returns current mode |
-| `setSize 1.4` | set scale (0.5–2.4) |
+| `setSize 1.0` | set scale (0.5–1.5) |
 
 List everything: `qs -p ~/.config/quickshell/quickshell-osk ipc show`
 
@@ -92,31 +97,26 @@ List everything: `qs -p ~/.config/quickshell/quickshell-osk ipc show`
 
 | File | Purpose |
 | --- | --- |
-| `shell.qml` | window, theming, IPC, key injection, drag/resize |
-| `Key.qml` | one key (label, pressed state, hold-repeat) |
-| `Layouts.js` | both layouts — edit to change keys/labels/rows |
+| `shell.qml` | window, toolbar, theming, IPC, ydotool injection, drag/resize |
+| `Key.qml` | rounded key visual, pressed state, hold-repeat |
+| `Layouts.js` | character and special-key layouts |
 
-QuickShell hot-reloads on save: edit a file, then re-show with IPC if it was visible.
+QuickShell hot-reloads on save.
 
 ### Customizing
 
-- **Colors / radius / key size** — palettes and metrics at the top of `shell.qml`
-  (`lightPal`, `darkPal`, `uW`/`uH`/`g`/`p`)
-- **Add a key** — add it to a row in `Layouts.js`, e.g.
-  `S("⇥", "Tab")` or `C("@", "2", { shifted: true })`
-- **Ctrl / Alt** — not in the reference layout, but easy to add: give the key
-  `action: "shift"`-style state and extend `sendKey()` in `shell.qml` to append
-  `-M ctrl` / `-M alt` to the `wtype` args while that state is active
+- **Colors / radius / key size** — palettes and responsive metrics at the top of `shell.qml`
+- **Add a character key** — add `C("é", "é")` to a row in `Layouts.js`; the second
+  argument is sent literally by `ydotool type`
+- **Add a special key** — add `S("Tab", "Tab")`; special-key names are mapped to evdev codes
+  in `sendKey()` in `shell.qml`
 
 ## Troubleshooting
 
-- **Nothing appears** — run the `qs -p …` command in a terminal and read the QML errors.
-- **Keys don't type** — check `command -v wtype` (install with `pacman -S wtype`).
-  Test with `wtype hello` in a terminal. The shell also sends a desktop notification at
-  startup if `wtype` is missing.
-- **Wrong characters come out** — the chords assume a US layout; change `Layouts.js` if
-  yours differs.
-- **Not above some window** — the keyboard uses the `Overlay` layer; verify with
-  `hyprctl layers` that `quickshell-osk` is listed.
-- **Keyboard focus behaves oddly** — `focusable: false` in `shell.qml` is what keeps the
-  keyboard from stealing focus; leave it off only if you know you want that.
+- **Nothing appears** — run `qs -p …` in a terminal and read the QML errors.
+- **Keys don't type** — check `command -v ydotool`, verify its daemon and `/dev/uinput`
+  permissions, then test `ydotool type hello` in a terminal.
+- **Wrong characters come out** — `ydotool type` depends on your active keyboard layout; use
+  the matching layout or adjust the literal character data in `Layouts.js`.
+- **Keyboard focus behaves oddly** — `focusable: false` keeps the keyboard from stealing
+  focus; leave it off only if you know you want that.

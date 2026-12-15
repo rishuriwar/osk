@@ -4,114 +4,107 @@ import Quickshell.Wayland
 import QtQuick
 import "Layouts.js" as Layouts
 
-// Minimal floating on-screen keyboard for Hyprland + QuickShell.
-// Types into the focused window via `wtype`; never steals focus itself.
+// Bottom-docked floating keyboard for Hyprland + QuickShell.
+// Characters are injected literally with ydotool, so the OSK never constructs
+// Shift+key chords for punctuation or uppercase letters.
 ShellRoot {
     id: root
 
-    // ---------------- settings ----------------
-    property bool shown: false        // starts hidden; toggle over IPC
-    property string themeMode: "auto" // "auto" | "light" | "dark"
-    property real k: 0.9              // size scale (0.5 - 2.4), drag bottom-right corner
-
-    property string fontFamily: "Outfit"     // e.g. "JetBrainsMono Nerd Font"; "" = system default
-    // ---------------- state ----------------
-    property bool shiftOn: false
-    property string page: "main"      // "main" | "symbols"
-    property bool autoDark: false
+    property bool shown: false
+    property string themeMode: "dark"
+    property real k: 1.0
+    property string fontFamily: "Outfit"
+    property bool capsOn: false
+    property string page: "main"
+    property bool autoDark: true
     property real posX: 0
-    property real posY: 16
+    property real posY: 14
     property bool posInit: false
+    property real brightness: 0.82
+    property real volume: 0.62
+    property bool playing: false
 
     readonly property bool dark: themeMode === "dark" || (themeMode === "auto" && autoDark)
-
-    // ---------------- metrics (base px, multiplied by k) ----------------
-    readonly property real uW: 40 * k                // key width unit
-    readonly property real uH: 46 * k                // key height
-    readonly property real g: 6 * k                  // gap between keys
-    readonly property real p: 10 * k                 // panel padding
-    readonly property real hh: 30 * k                // header height
-    readonly property real rg: 6 * k                 // gap between rows
+    readonly property real screenW: panel.screen ? panel.screen.width : 1280
+    readonly property real screenH: panel.screen ? panel.screen.height : 900
+    readonly property real uW: Math.max(24, Math.min(132,
+        Math.min(screenW * 0.082, (screenH - 60) / 6.9))) * k
+    readonly property real uH: 0.91 * uW
+    readonly property real g: 0.055 * uW
+    readonly property real p: 0.09 * uW
+    readonly property real hh: 0.64 * uW
+    readonly property real rg: 0.075 * uW
     readonly property real contentW: 10 * uW + 9 * g
     readonly property real winW: Math.ceil(contentW + 2 * p)
-    readonly property real winH: Math.ceil(2 * p + hh + 8 * k + 5 * uH + 4 * rg)
+    readonly property real winH: Math.ceil(2 * p + hh + 0.10 * uW + 5 * uH + 4 * rg)
     readonly property var currentRows: page === "main" ? Layouts.main : Layouts.symbols
-
-    // ---------------- palettes ----------------
     readonly property var theme: dark ? darkPal : lightPal
 
     QtObject {
-        id: lightPal
-        readonly property color panel: "#EAEAEC"
-        readonly property color key: "#FFFFFF"
-        readonly property color keyFn: "#F5F5F7"
-        readonly property color keyActive: "#D6D6DB"
-        readonly property color keyBorder: "#D3D3D8"
-        readonly property color label: "#26262B"
-        readonly property color dim: "#6E6E75"
-        readonly property color handle: "#B7B7BE"
-        readonly property color frame: "#CFCFD5"
+        id: darkPal
+        readonly property color panel: "#20202a"
+        readonly property color key: "#2b2b37"
+        readonly property color keyFn: "#30303d"
+        readonly property color keyActive: "#49405f"
+        readonly property color keyBorder: "#373744"
+        readonly property color label: "#e6e2f3"
+        readonly property color dim: "#b5a4ed"
+        readonly property color accent: "#b49af4"
+        readonly property color track: "#393744"
+        readonly property color frame: "#34333f"
     }
 
     QtObject {
-        id: darkPal
-        readonly property color panel: "#1B1B1F"
-        readonly property color key: "#2B2B31"
-        readonly property color keyFn: "#34343B"
-        readonly property color keyActive: "#4A4A52"
-        readonly property color keyBorder: "#3A3A41"
-        readonly property color label: "#ECECF1"
-        readonly property color dim: "#9A9AA3"
-        readonly property color handle: "#55555D"
-        readonly property color frame: "#2C2C33"
+        id: lightPal
+        readonly property color panel: "#f0eef5"
+        readonly property color key: "#ffffff"
+        readonly property color keyFn: "#e7e3ee"
+        readonly property color keyActive: "#d9d0ee"
+        readonly property color keyBorder: "#d8d3e2"
+        readonly property color label: "#302b3c"
+        readonly property color dim: "#76669a"
+        readonly property color accent: "#9273dc"
+        readonly property color track: "#d5d0df"
+        readonly property color frame: "#d8d3e2"
     }
 
-    // ---------------- logic ----------------
-    function clamp(v, lo, hi) {
-        return Math.max(lo, Math.min(hi, v))
-    }
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
 
     function sendKey(d) {
-        if (d.action === "shift") {
-            shiftOn = !shiftOn
+        if (d.action === "caps") {
+            capsOn = !capsOn
             return
         }
         if (d.action === "page") {
-            page = (page === "main") ? "symbols" : "main"
-            shiftOn = false
+            page = page === "main" ? "symbols" : "main"
             return
         }
 
-        var args = ["wtype"]
-        if (d.special) {
-            args.push("-k", d.special)
-        } else {
-            var needShift = shiftOn || d.shifted === true
-            if (needShift) args.push("-M", "shift")
-            args.push("-k", d.base)
-            if (needShift) args.push("-m", "shift")
+        if (d.key) {
+            var codes = {
+                "BackSpace": 14, "Return": 28, "Escape": 1, "Tab": 15,
+                "Left": 105, "Up": 103, "Down": 108, "Right": 106
+            }
+            var code = codes[d.key]
+            if (code !== undefined) {
+                injector.command = ["ydotool", "key", String(code)]
+                injector.startDetached()
+            }
+            return
         }
-        injector.command = args
-        injector.startDetached()
 
-        // one-shot shift: consumed by the next character key
-        if (shiftOn && d.base) shiftOn = false
+        if (d.text !== undefined) {
+            var literal = d.text
+            if (capsOn && literal.length === 1 && literal >= "a" && literal <= "z")
+                literal = literal.toUpperCase()
+            injector.command = ["ydotool", "type", "--key-delay", "0", literal]
+            injector.startDetached()
+        }
     }
 
-    function probeTheme() {
-        if (!themeProbe.running) themeProbe.running = true
-    }
-
-    function parseTheme(t) {
-        t = (t || "").trim()
-        var d = false
-        if (t.indexOf("gtk:") === 0)
-            d = t.slice(4).toLowerCase().indexOf("dark") >= 0
-        else if (t.indexOf("qt:") === 0)
-            d = t.slice(3).toLowerCase().indexOf("dark") >= 0
-        else if (t.indexOf("gs:") === 0)
-            d = t.slice(3).indexOf("prefer-dark") >= 0
-        autoDark = d
+    function sendMedia(code) {
+        mediaInjector.command = ["ydotool", "key", String(code)]
+        mediaInjector.startDetached()
     }
 
     function initPos() {
@@ -120,217 +113,190 @@ ShellRoot {
         posInit = true
     }
 
-    function afterShow() {
-        shiftOn = false
-        initPos()
-        probeTheme()
-    }
-
-    function afterHide() {
-        shiftOn = false
+    function afterShow() { initPos(); probeTheme() }
+    function probeTheme() { if (!themeProbe.running) themeProbe.running = true }
+    function parseTheme(t) {
+        t = (t || "").trim().toLowerCase()
+        autoDark = t.indexOf("dark") >= 0 || t.indexOf("prefer-dark") >= 0
     }
 
     Component.onCompleted: probeTheme()
 
-    // ---------------- IPC ----------------
-    // qs -p ~/.config/quickshell/quickshell-osk ipc call osk <fn>
     IpcHandler {
         target: "osk"
-
         function toggle(): void {
             root.shown = !root.shown
             if (root.shown) root.afterShow()
-            else root.afterHide()
         }
-        function show(): void {
-            root.shown = true
-            root.afterShow()
-        }
-        function hide(): void {
-            root.shown = false
-            root.afterHide()
-        }
-        function setTheme(mode: string): void {
-            root.themeMode = mode
-            if (mode === "auto") root.probeTheme()
-        }
-        function getTheme(): string {
-            return root.themeMode
-        }
-        function setSize(s: real): void {
-            root.k = root.clamp(s, 0.5, 2.4)
-        }
+        function show(): void { root.shown = true; root.afterShow() }
+        function hide(): void { root.shown = false }
+        function setTheme(mode: string): void { root.themeMode = mode; if (mode === "auto") root.probeTheme() }
+        function getTheme(): string { return root.themeMode }
+        function setSize(s: real): void { root.k = root.clamp(s, 0.5, 1.5) }
     }
 
-    // ---------------- processes ----------------
-    // One-shot wtype launches (not tracked, survive reloads)
-    Process {
-        id: injector
-    }
+    Process { id: injector }
+    Process { id: mediaInjector }
 
-    // Detects light/dark from GTK/Qt/gsettings
     Process {
         id: themeProbe
-        command: ['sh', '-c', 'if [ -n "$GTK_THEME" ]; then echo "gtk:$GTK_THEME"; elif [ -n "$QT_QPA_COLOR_SCHEME" ]; then echo "qt:$QT_QPA_COLOR_SCHEME"; elif command -v gsettings >/dev/null 2>&1; then echo "gs:$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null)"; else echo none; fi']
-        stdout: StdioCollector {
-            onStreamFinished: root.parseTheme(text)
-        }
+        command: ['sh', '-c', 'if [ -n "$GTK_THEME" ]; then echo "$GTK_THEME"; elif [ -n "$QT_QPA_COLOR_SCHEME" ]; then echo "$QT_QPA_COLOR_SCHEME"; elif command -v gsettings >/dev/null 2>&1; then gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null; else echo none; fi']
+        stdout: StdioCollector { onStreamFinished: root.parseTheme(text) }
     }
 
-    // Warn once at startup if wtype is missing
     Process {
-        command: ['sh', '-c', 'command -v wtype >/dev/null 2>&1 || { command -v notify-send >/dev/null 2>&1 && notify-send "On-screen keyboard" "wtype is not installed - keys will not type. Install: pacman -S wtype"; }']
+        command: ['sh', '-c', 'command -v ydotool >/dev/null 2>&1 || { command -v notify-send >/dev/null 2>&1 && notify-send "On-screen keyboard" "ydotool is missing. Install ydotool and enable its uinput access."; }']
         running: true
     }
 
-    // ---------------- window ----------------
     PanelWindow {
         id: panel
         visible: root.shown
         color: "transparent"
-
-        anchors {
-            left: true
-            bottom: true
-        }
-
+        anchors { left: true; bottom: true }
         exclusiveZone: 0
-        focusable: false // never steal keyboard focus from the app you type into
-
+        focusable: false
         width: root.winW
         height: root.winH
         margins.left: Math.round(root.posX)
         margins.bottom: Math.round(root.posY)
-
-        WlrLayershell.layer: WlrLayer.Overlay // always on top, even over fullscreen
+        WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "quickshell-osk"
-
         Component.onCompleted: root.initPos()
 
         Rectangle {
             id: frame
             anchors.fill: parent
-            radius: Math.round(2 * root.k)
+            radius: Math.round(24 * root.k)
             color: root.theme.panel
+            opacity: 0.88 + root.brightness * 0.12
             border.width: 1
             border.color: root.theme.frame
 
-            // ----- header: drag handle, theme toggle, hide -----
             Item {
                 id: header
-                anchors {
-                    top: parent.top
-                    left: parent.left
-                    right: parent.right
-                    margins: root.p
-                }
+                anchors { top: parent.top; left: parent.left; right: parent.right; margins: root.p }
                 height: root.hh
 
+                // Keep a free area for dragging without blocking toolbar controls.
                 MouseArea {
-                    id: dragArea
                     anchors.fill: parent
-                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    z: 0
                     property real lx: 0
                     property real ly: 0
-                    onPressed: (m) => {
-                        lx = m.x
-                        ly = m.y
-                    }
+                    onPressed: (m) => { lx = m.x; ly = m.y }
                     onPositionChanged: (m) => {
                         if (!pressed) return
-                        var dx = m.x - lx
-                        var dy = m.y - ly
-                        lx = m.x
-                        ly = m.y
-                        root.posX = root.clamp(root.posX + dx, 0,
-                            Math.max(0, panel.screen.width - root.winW))
-                        root.posY = root.clamp(root.posY - dy, 0,
-                            Math.max(0, panel.screen.height - root.winH))
+                        var dx = m.x - lx, dy = m.y - ly
+                        lx = m.x; ly = m.y
+                        root.posX = root.clamp(root.posX + dx, 0, Math.max(0, panel.screen.width - root.winW))
+                        root.posY = root.clamp(root.posY - dy, 0, Math.max(0, panel.screen.height - root.winH))
                     }
                 }
 
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: Math.round(56 * root.k)
-                    height: Math.max(3, Math.round(4 * root.k))
-                    radius: height / 2
-                    color: root.theme.handle
-                }
-
+                // Theme button
                 Text {
-                    id: gear
+                    id: themeIcon
+                    z: 2
                     anchors.left: parent.left
+                    anchors.leftMargin: root.uW * 0.10
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "󰔎"
-                    color: root.theme.dim
-                    font.pixelSize: Math.round(15 * root.k)
-                    font.family: root.fontFamily || Qt.font({}).family
-
+                    text: root.dark ? "☼" : "☾"
+                    color: root.theme.accent
+                    font.pixelSize: root.uW * 0.30
                     MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8 * root.k
-                        onClicked: {
-                            // auto -> force opposite of current look -> back to auto
-                            if (root.themeMode === "auto")
-                                root.themeMode = root.dark ? "light" : "dark"
-                            else
-                                root.themeMode = "auto"
-                        }
+                        anchors.fill: parent; anchors.margins: -8 * root.k
+                        onClicked: root.themeMode = root.dark ? "light" : "dark"
                     }
                 }
 
-                Text {
-                    id: closeBtn
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "󰌏"
-                    color: root.theme.dim
-                    font.family: root.fontFamily || Qt.font({}).family
-                    font.pixelSize: Math.round(16 * root.k)
+                Rectangle { x: root.uW * 0.94; y: root.hh * 0.22; width: 1; height: root.hh * 0.56; color: root.theme.frame }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8 * root.k
-                        onClicked: {
-                            root.shown = false
-                            root.afterHide()
-                        }
-                    }
+                // Brightness slider (also gently changes panel translucency).
+                Text {
+                    x: root.uW * 1.15; anchors.verticalCenter: parent.verticalCenter
+                    text: "☼"; color: root.theme.dim; font.pixelSize: root.uW * 0.25
+                }
+                Rectangle {
+                    id: brightnessTrack
+                    x: root.uW * 1.72; width: root.uW * 1.48; height: Math.max(5, root.uW * 0.09)
+                    anchors.verticalCenter: parent.verticalCenter; radius: height / 2; color: root.theme.track
+                    Rectangle { width: parent.width * root.brightness; height: parent.height; radius: height / 2; color: root.theme.accent }
+                    Rectangle { x: parent.width * root.brightness - width / 2; y: (parent.height - height) / 2; width: root.uW * 0.22; height: width; radius: width / 2; color: root.theme.accent }
+                    MouseArea { anchors.fill: parent; anchors.margins: -10; onPressed: (m) => root.brightness = root.clamp(m.x / width, 0, 1); onPositionChanged: (m) => { if (pressed) root.brightness = root.clamp(m.x / width, 0, 1) } }
+                }
+
+                Rectangle { x: root.uW * 3.48; y: root.hh * 0.22; width: 1; height: root.hh * 0.56; color: root.theme.frame }
+
+                Text {
+                    x: root.uW * 3.70; anchors.verticalCenter: parent.verticalCenter
+                    text: "♫"; color: root.theme.dim; font.pixelSize: root.uW * 0.26
+                }
+                Rectangle {
+                    id: volumeTrack
+                    x: root.uW * 4.25; width: root.uW * 1.48; height: Math.max(5, root.uW * 0.09)
+                    anchors.verticalCenter: parent.verticalCenter; radius: height / 2; color: root.theme.track
+                    Rectangle { width: parent.width * root.volume; height: parent.height; radius: height / 2; color: root.theme.accent }
+                    Rectangle { x: parent.width * root.volume - width / 2; y: (parent.height - height) / 2; width: root.uW * 0.22; height: width; radius: width / 2; color: root.theme.accent }
+                    MouseArea { anchors.fill: parent; anchors.margins: -10; onPressed: (m) => root.volume = root.clamp(m.x / width, 0, 1); onPositionChanged: (m) => { if (pressed) root.volume = root.clamp(m.x / width, 0, 1) } }
+                }
+
+                Rectangle { x: root.uW * 6.02; y: root.hh * 0.22; width: 1; height: root.hh * 0.56; color: root.theme.frame }
+
+                Row {
+                    z: 2
+                    anchors.centerIn: parent
+                    spacing: root.uW * 0.28
+                    anchors.horizontalCenterOffset: root.uW * 1.75
+                    Text { text: "|◀"; color: root.theme.dim; font.pixelSize: root.uW * 0.23; anchors.verticalCenter: parent.verticalCenter
+                        MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: root.sendMedia(165) } }
+                    Text { text: root.playing ? "Ⅱ" : "▶"; color: root.theme.accent; font.pixelSize: root.uW * 0.28; anchors.verticalCenter: parent.verticalCenter
+                        MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: { root.playing = !root.playing; root.sendMedia(164) } } }
+                    Text { text: "▶|"; color: root.theme.dim; font.pixelSize: root.uW * 0.23; anchors.verticalCenter: parent.verticalCenter
+                        MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: root.sendMedia(163) } }
+                }
+
+                Rectangle { x: root.uW * 8.02; y: root.hh * 0.22; width: 1; height: root.hh * 0.56; color: root.theme.frame }
+
+                Text {
+                    id: keyboardIcon
+                    z: 2
+                    anchors.right: parent.right
+                    anchors.rightMargin: root.uW * 0.48
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "▦"
+                    color: root.theme.accent
+                    font.pixelSize: root.uW * 0.30
+                    MouseArea { anchors.fill: parent; anchors.margins: -8 * root.k; onClicked: root.page = root.page === "main" ? "symbols" : "main" }
+                }
+                Text {
+                    anchors.right: parent.right; anchors.rightMargin: root.uW * 0.12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "⌄"; color: root.theme.dim; font.pixelSize: root.uW * 0.24
                 }
             }
 
-            // ----- key rows -----
             Column {
-                anchors {
-                    top: header.bottom
-                    topMargin: Math.round(8 * root.k)
-                    horizontalCenter: parent.horizontalCenter
-                }
+                anchors { top: header.bottom; topMargin: root.uW * 0.10; horizontalCenter: parent.horizontalCenter }
                 spacing: root.rg
-
                 Repeater {
                     model: root.currentRows
-
                     delegate: Item {
                         required property var modelData
                         width: root.contentW
                         height: root.uH
-
                         Row {
-                            id: row
                             anchors.centerIn: parent
                             spacing: root.g
-
                             Repeater {
                                 model: modelData
-
                                 delegate: Key {
                                     required property var modelData
                                     def: modelData
                                     theme: root.theme
                                     k: root.k
                                     fontFamily: root.fontFamily
-                                    shiftOn: root.shiftOn
+                                    capsOn: root.capsOn
                                     page: root.page
                                     width: (modelData.units || 1) * root.uW
                                     height: root.uH
@@ -342,32 +308,19 @@ ShellRoot {
                 }
             }
 
-            // ----- resize grip (bottom-right) -----
             MouseArea {
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                width: Math.max(18, 20 * root.k)
-                height: Math.max(18, 20 * root.k)
+                anchors.right: parent.right; anchors.bottom: parent.bottom
+                width: Math.max(20, 24 * root.k); height: Math.max(20, 24 * root.k)
                 cursorShape: Qt.SizeFDiagCursor
-                property real lx: 0
-                property real ly: 0
-                onPressed: (m) => {
-                    lx = m.x
-                    ly = m.y
-                }
+                property real lx: 0; property real ly: 0
+                onPressed: (m) => { lx = m.x; ly = m.y }
                 onPositionChanged: (m) => {
                     if (!pressed) return
-                    var dx = m.x - lx
-                    var dy = ly - m.y
-                    lx = m.x
-                    ly = m.y
-                    root.k = root.clamp(root.k + (dx + dy) / 220, 0.5, 2.4)
-                    if (panel.screen) {
-                        root.posX = Math.min(root.posX,
-                            Math.max(0, panel.screen.width - root.winW))
-                        root.posY = Math.min(root.posY,
-                            Math.max(0, panel.screen.height - root.winH))
-                    }
+                    var dx = m.x - lx, dy = ly - m.y
+                    lx = m.x; ly = m.y
+                    root.k = root.clamp(root.k + (dx + dy) / 420, 0.5, 1.5)
+                    root.posX = Math.min(root.posX, Math.max(0, panel.screen.width - root.winW))
+                    root.posY = Math.min(root.posY, Math.max(0, panel.screen.height - root.winH))
                 }
             }
         }
